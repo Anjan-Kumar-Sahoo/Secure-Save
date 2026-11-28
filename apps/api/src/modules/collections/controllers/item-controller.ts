@@ -1,10 +1,17 @@
 import { Response } from 'express';
-import { CollectionItem } from '../models/collection-model';
+import { Collection, CollectionItem } from '../models/collection-model';
 import { asyncHandler, createError } from '../../../utils/error-handler';
 
 const getCollectionItems = asyncHandler(async (req: any, res: Response) => {
   const userId = req.userId;
   const { collectionId } = req.params;
+
+  // Verify parent collection exists and belongs to authenticated user
+  const parentCollection = await Collection.findOne({ _id: collectionId, userId });
+  if (!parentCollection) {
+    throw createError(new Error('Collection not found'), 'GetCollectionItems', 404);
+  }
+
   const items = await CollectionItem.find({ collectionId, userId }).sort({ createdAt: -1 });
 
   res.json({
@@ -18,6 +25,12 @@ const createCollectionItem = asyncHandler(async (req: any, res: Response) => {
   const userId = req.userId;
   const { collectionId } = req.params;
   const { itemType, title, encryptedPayload, encryptionVersion, fileReferences } = req.body;
+
+  // Verify parent collection exists and belongs to authenticated user before creating item
+  const parentCollection = await Collection.findOne({ _id: collectionId, userId });
+  if (!parentCollection) {
+    throw createError(new Error('Collection not found'), 'CreateCollectionItem', 404);
+  }
 
   const item = await CollectionItem.create({
     userId,
@@ -42,7 +55,7 @@ const getCollectionItem = asyncHandler(async (req: any, res: Response) => {
 
   const item = await CollectionItem.findOne({ _id: id, userId });
   if (!item) {
-    throw createError(new Error('Item not found'), 'GetItem');
+    throw createError(new Error('Item not found'), 'GetItem', 404);
   }
 
   res.json({
@@ -64,7 +77,7 @@ const updateCollectionItem = asyncHandler(async (req: any, res: Response) => {
   );
 
   if (!item) {
-    throw createError(new Error('Item not found'), 'UpdateItem');
+    throw createError(new Error('Item not found'), 'UpdateItem', 404);
   }
 
   res.json({
@@ -80,7 +93,7 @@ const deleteCollectionItem = asyncHandler(async (req: any, res: Response) => {
 
   const item = await CollectionItem.findOneAndDelete({ _id: id, userId });
   if (!item) {
-    throw createError(new Error('Item not found'), 'DeleteItem');
+    throw createError(new Error('Item not found'), 'DeleteItem', 404);
   }
 
   res.json({

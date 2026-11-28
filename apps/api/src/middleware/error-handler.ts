@@ -19,11 +19,11 @@ export class AppError extends Error {
 /**
  * Maps known errors into structured AppError instances
  */
-export const createError = (error: Error, context?: string): AppError => {
+export const createError = (error: Error, context?: string, statusCode: number = 500): AppError => {
   if (error instanceof AppError) {
     return error;
   }
-  const appError = new AppError(error.message, 500, 'SERVER_ERROR', context);
+  const appError = new AppError(error.message, statusCode, statusCode === 404 ? 'NOT_FOUND' : 'SERVER_ERROR', context);
   appError.cause = error;
   return appError;
 };

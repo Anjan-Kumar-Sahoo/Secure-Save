@@ -11,7 +11,9 @@ const state = vi.hoisted(() => ({
 vi.mock('../src/modules/bank/models/bank-model', () => ({
   BankDetail: {
     find: vi.fn(({ userId }: { userId: string }) => ({
-      sort: vi.fn(async () => Array.from(state.banks.values()).filter((b) => b.userId === userId)),
+      sort: vi.fn(() => ({
+        lean: vi.fn(async () => Array.from(state.banks.values()).filter((b) => b.userId === userId)),
+      })),
     })),
     create: vi.fn(async (bank: any) => {
       const created = { ...bank, linkedCardIds: [], _id: `bank-${Date.now()}` };
@@ -25,6 +27,13 @@ vi.mock('../src/modules/bank/models/bank-model', () => ({
     findOneAndUpdate: vi.fn(async ({ _id, userId }: { _id: string; userId: string }, update: any) => {
       const bank = state.banks.get(_id);
       if (bank && bank.userId === userId) {
+        if (update.$push?.linkedCardIds) {
+          bank.linkedCardIds = bank.linkedCardIds || [];
+          bank.linkedCardIds.push(update.$push.linkedCardIds);
+        }
+        if (update.$pull?.linkedCardIds) {
+          bank.linkedCardIds = (bank.linkedCardIds || []).filter((c: string) => c !== update.$pull.linkedCardIds);
+        }
         const updated = { ...bank, ...update };
         state.banks.set(_id, updated);
         return updated;
@@ -72,7 +81,9 @@ app.use(express.json());
 app.use(apiApp);
 app.use(errorHandler);
 
-const secret = process.env.JWT_SECRET || 'default-secret';
+import { getJwtSecret } from '../src/config/jwt';
+
+const secret = getJwtSecret();
 const validToken = jwt.sign({ userId: 'user-123', email: 'user@example.com' }, secret, { expiresIn: '1h' });
 
 describe('Bank Details API', () => {
@@ -127,7 +138,10 @@ describe('Bank Details API', () => {
     });
 
     it('should link card to bank', async () => {
-      // First create bank
+      // First create card in mock state
+      state.cards.set('card-1', { _id: 'card-1', userId: 'user-123' });
+
+      // Create bank
       const bankRes = await request(app)
         .post('/api/banks')
         .set('Authorization', `Bearer ${validToken}`)

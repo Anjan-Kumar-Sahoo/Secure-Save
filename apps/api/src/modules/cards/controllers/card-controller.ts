@@ -6,7 +6,7 @@ import { createError } from '../../../utils/error-handler';
 
 const getCards = asyncHandler(async (req: any, res: Response) => {
   const userId = req.userId;
-  const cards = await Card.find({ userId }).sort({ createdAt: -1 });
+  const cards = await Card.find({ userId }).sort({ createdAt: -1 }).lean();
 
   res.json({
     success: true,
@@ -39,7 +39,7 @@ const getCard = asyncHandler(async (req: any, res: Response) => {
 
   const card = await Card.findOne({ _id: id, userId });
   if (!card) {
-    throw createError(new Error('Card not found'), 'GetCard');
+    throw createError(new Error('Card not found'), 'GetCard', 404);
   }
 
   res.json({
@@ -61,7 +61,7 @@ const updateCard = asyncHandler(async (req: any, res: Response) => {
   );
 
   if (!card) {
-    throw createError(new Error('Card not found'), 'UpdateCard');
+    throw createError(new Error('Card not found'), 'UpdateCard', 404);
   }
 
   res.json({
@@ -77,7 +77,7 @@ const deleteCard = asyncHandler(async (req: any, res: Response) => {
 
   const card = await Card.findOneAndDelete({ _id: id, userId });
   if (!card) {
-    throw createError(new Error('Card not found'), 'DeleteCard');
+    throw createError(new Error('Card not found'), 'DeleteCard', 404);
   }
 
   res.json({

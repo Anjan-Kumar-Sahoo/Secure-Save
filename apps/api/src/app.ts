@@ -36,6 +36,7 @@ const defaultAllowedOrigins = [
   'http://localhost:4173',
   'http://localhost:3000',
   'https://securesave.mraks.dev',
+  'https://secure-save-blue.vercel.app',
 ];
 
 const envOrigins = (process.env.CORS_ORIGIN || '')
@@ -43,20 +44,33 @@ const envOrigins = (process.env.CORS_ORIGIN || '')
   .map(origin => origin.trim())
   .filter(Boolean);
 
-const allowedOrigins = Array.from(new Set([...defaultAllowedOrigins, ...envOrigins]));
+const allowedOrigins = new Set([...defaultAllowedOrigins, ...envOrigins]);
+
+const isAllowedOrigin = (origin?: string): boolean => {
+  if (!origin) return true;
+  if (allowedOrigins.has(origin)) return true;
+
+  // Native mobile Capacitor / Cordova / Ionic schemes
+  if (
+    origin === 'capacitor://localhost' ||
+    origin === 'http://localhost' ||
+    origin === 'https://localhost' ||
+    origin === 'ionic://localhost'
+  ) {
+    return true;
+  }
+
+  // Trusted production domains
+  if (origin === 'https://securesave.mraks.dev' || origin.endsWith('.securesave.mraks.dev')) {
+    return true;
+  }
+
+  return false;
+};
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (
-      !origin ||
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('.mraks.dev') ||
-      origin.endsWith('.vercel.app') ||
-      origin === 'capacitor://localhost' ||
-      origin === 'http://localhost' ||
-      origin === 'https://localhost' ||
-      origin === 'ionic://localhost'
-    ) {
+    if (isAllowedOrigin(origin)) {
       return callback(null, true);
     }
     return callback(new Error(`Origin ${origin} is not allowed by CORS`));
@@ -109,6 +123,7 @@ app.get('/api/app/version', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/cards', cardRoutes);
 app.use('/api/banks', bankRoutes);
+app.use('/api/bank', bankRoutes);
 app.use('/api/passwords', passwordRoutes);
 app.use('/api/collections', collectionRoutes);
 

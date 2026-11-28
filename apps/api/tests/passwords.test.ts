@@ -10,7 +10,9 @@ const state = vi.hoisted(() => ({
 vi.mock('../src/modules/passwords/models/password-model', () => ({
   PasswordEntry: {
     find: vi.fn(({ userId }: { userId: string }) => ({
-      sort: vi.fn(async () => Array.from(state.passwords.values()).filter((p) => p.userId === userId)),
+      sort: vi.fn(() => ({
+        lean: vi.fn(async () => Array.from(state.passwords.values()).filter((p) => p.userId === userId)),
+      })),
     })),
     create: vi.fn(async (entry: any) => {
       const created = { ...entry, _id: `pwd-${Date.now()}` };
@@ -49,7 +51,9 @@ app.use(express.json());
 app.use(apiApp);
 app.use(errorHandler);
 
-const secret = process.env.JWT_SECRET || 'default-secret';
+import { getJwtSecret } from '../src/config/jwt';
+
+const secret = getJwtSecret();
 const validToken = jwt.sign({ userId: 'user-123', email: 'user@example.com' }, secret, { expiresIn: '1h' });
 
 describe('Passwords API', () => {

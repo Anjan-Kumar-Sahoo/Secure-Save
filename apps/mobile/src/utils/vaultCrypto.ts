@@ -8,20 +8,58 @@
 export class VaultCrypto {
   private static defaultKeyPhrase = 'SecureSave-ClientVaultKey-v1';
 
+  // In-memory caches to avoid repeating expensive PBKDF2 derivations for identical keys/salts in the same session
+  private static baseKeyCache = new Map<string, CryptoKey>();
+  private static derivedKeyCache = new Map<string, CryptoKey>();
+
   /**
-   * Derives a 256-bit CryptoKey using PBKDF2 with SHA-256
+   * Clears all in-memory cryptographic key caches.
+   * Call on logout or account switching to ensure complete forward secrecy and security.
+   */
+  static clearCaches(): void {
+    this.baseKeyCache.clear();
+    this.derivedKeyCache.clear();
+  }
+
+  /**
+   * Retrieves or imports the base PBKDF2 key for a given secret phrase
+   */
+  private static async getBaseKey(secret: string): Promise<CryptoKey> {
+    let baseKey = this.baseKeyCache.get(secret);
+    if (!baseKey) {
+      const encoder = new TextEncoder();
+      baseKey = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(secret),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveKey']
+      );
+      this.baseKeyCache.set(secret, baseKey);
+    }
+    return baseKey;
+  }
+
+  /**
+   * Derives a 256-bit CryptoKey using PBKDF2 with SHA-256 (100,000 iterations).
+   * Caches derived keys by (secret + salt) in-memory to accelerate loading of existing records.
    */
   private static async deriveCryptoKey(salt: Uint8Array, secret: string): Promise<CryptoKey> {
-    const encoder = new TextEncoder();
-    const baseKey = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(secret),
-      { name: 'PBKDF2' },
-      false,
-      ['deriveKey']
-    );
+    // Generate cache key from secret and salt hex representation
+    let saltHex = '';
+    for (let i = 0; i < salt.length; i++) {
+      saltHex += salt[i].toString(16).padStart(2, '0');
+    }
+    const cacheKey = `${secret}:${saltHex}`;
 
-    return crypto.subtle.deriveKey(
+    const cachedKey = this.derivedKeyCache.get(cacheKey);
+    if (cachedKey) {
+      return cachedKey;
+    }
+
+    const baseKey = await this.getBaseKey(secret);
+
+    const derivedKey = await crypto.subtle.deriveKey(
       {
         name: 'PBKDF2',
         salt: salt as any,
@@ -33,6 +71,17 @@ export class VaultCrypto {
       false,
       ['encrypt', 'decrypt']
     );
+
+    // Limit cache size to 500 entries to prevent memory growth
+    if (this.derivedKeyCache.size > 500) {
+      const oldestKey = this.derivedKeyCache.keys().next().value;
+      if (oldestKey) {
+        this.derivedKeyCache.delete(oldestKey);
+      }
+    }
+    this.derivedKeyCache.set(cacheKey, derivedKey);
+
+    return derivedKey;
   }
 
   /**

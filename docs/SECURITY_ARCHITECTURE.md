@@ -11,7 +11,9 @@
 | **Session Hijacking** | Low | High | HttpOnly Secure cookies; SameSite=Strict; JWT with short expiry; IP binding |
 | **Database Leak** | Medium | Critical | Client-side encryption (AES-256-GCM); no plaintext secrets ever stored |
 | **Man-in-the-Middle** | Low | Critical | HTTPS-only production; TLS 1.3+; Certificate pinning consideration |
-| **Cross-User Data Exposure** | Low | Critical | Ownership validation on every resource query; userId from JWT, not client |
+| **Cross-User Data Exposure** | Low | Critical | Ownership validation on every resource query; userId from verified JWT claims; 404 isolation |
+| **Insecure Defaults** | Low | Critical | Mandatory JWT_SECRET validation on startup; rejection of placeholder secrets in production |
+| **CORS Abuse** | Low | High | Explicit origin allowlist restricting access to trusted web apps and native Capacitor schemas |
 | **XSS Attacks** | Medium | Medium | HttpOnly cookies; Content Security Policy; DOM sanitization; Dependencies vetted |
 | **Rooted/Jailbroken Device** | High | Critical (local) | Cannot fully secure compromised devices; documented limitation; Keystore protection where available |
 | **Physical Device Access** | Medium | Critical | FLAG_SECURE for sensitive screens; clipboard clearing; no plaintext in logs |

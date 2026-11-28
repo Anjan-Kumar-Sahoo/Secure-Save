@@ -28,11 +28,12 @@
 **Secure Save** is a zero-knowledge, privacy-first personal vault. Secrets are encrypted locally on the user's device using **AES-256-GCM** before transmission. Only ciphertext is sent over the wire and saved to the cloud, ensuring neither the database nor the hosting platform can ever read or decrypt your sensitive records.
 
 ### Core Modules
-* 💳 **Payment & ID Cards:** Store card numbers, CVVs, expiration dates, and cardholder details with quick clipboard copying.
-* 🔑 **Passwords & Credentials:** Manage sensitive usernames, passwords, notes, and OTP recovery credentials.
-* 🏦 **Bank Accounts:** Securely keep branch details, IFSC codes, routing numbers, and linked card references.
-* 📁 **Universal Encrypted Files & Collections:** Store any file type (PDF, images, archives, docs up to 10MB) client-side encrypted with instant decrypted downloads, plus private notes and custom categorizations.
+* 💳 **Payment & ID Cards:** Store card numbers, CVVs, expiration dates, and cardholder details with luxury visual card styles and quick clipboard copying.
+* 🔑 **Passwords & Credentials:** Manage sensitive usernames, passwords, notes, and live strength meter indicators.
+* 🏦 **Bank Accounts:** Securely keep branch details, IFSC codes, routing numbers, and linked card references with atomic compound filters.
+* 📁 **Universal Encrypted Files & Collections:** Store any file type (PDF, images, archives, docs up to 10MB) client-side encrypted with instant decrypted downloads, plus parent collection ownership enforcement.
 * 📲 **In-App Update System:** Mobile app automatically detects new releases on startup and allows single-tap APK updates.
+* 🔒 **Production Security Hardened:** Strict CORS origin allowlist, validated mandatory `JWT_SECRET` startup protection, and HTTP 404 access isolation.
 
 ---
 
@@ -72,9 +73,9 @@
 | :--- | :--- |
 | **Web Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, TanStack Query, Zustand |
 | **Mobile Client** | Capacitor 6, Android Keystore, Gradle 8, Automated GitHub Actions Releases |
-| **Backend API** | Node.js, Express, Vercel Serverless Functions, Helmet, Express Rate Limit, Nodemailer |
-| **Database** | MongoDB Atlas, Mongoose ODM with TTL auto-expiring verification challenges |
-| **Cryptography** | Client-side AES-256-GCM, PBKDF2 (SHA-256) key derivation, bcrypt credential hashing |
+| **Backend API** | Node.js, Express, Vercel Serverless Functions, Helmet, Strict CORS Allowlist, Express Rate Limit, Nodemailer |
+| **Database** | MongoDB Atlas, Mongoose ODM with `.lean()` query acceleration & TTL auto-expiring challenges |
+| **Cryptography & Security** | Client-side AES-256-GCM, PBKDF2 (SHA-256) key derivation, bcrypt credential hashing, mandatory JWT secrets |
 
 ---
 

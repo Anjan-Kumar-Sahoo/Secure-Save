@@ -4,7 +4,7 @@ import { asyncHandler, createError } from '../../../utils/error-handler';
 
 const getCollections = asyncHandler(async (req: any, res: Response) => {
   const userId = req.userId;
-  const collections = await Collection.find({ userId }).sort({ createdAt: -1 });
+  const collections = await Collection.find({ userId }).sort({ createdAt: -1 }).lean();
 
   res.json({
     success: true,
@@ -36,7 +36,7 @@ const getCollection = asyncHandler(async (req: any, res: Response) => {
 
   const collection = await Collection.findOne({ _id: id, userId });
   if (!collection) {
-    throw createError(new Error('Collection not found'), 'GetCollection');
+    throw createError(new Error('Collection not found'), 'GetCollection', 404);
   }
 
   res.json({
@@ -58,7 +58,7 @@ const updateCollection = asyncHandler(async (req: any, res: Response) => {
   );
 
   if (!collection) {
-    throw createError(new Error('Collection not found'), 'UpdateCollection');
+    throw createError(new Error('Collection not found'), 'UpdateCollection', 404);
   }
 
   res.json({
@@ -74,7 +74,7 @@ const deleteCollection = asyncHandler(async (req: any, res: Response) => {
 
   const collection = await Collection.findOneAndDelete({ _id: id, userId });
   if (!collection) {
-    throw createError(new Error('Collection not found'), 'DeleteCollection');
+    throw createError(new Error('Collection not found'), 'DeleteCollection', 404);
   }
 
   // Optional: Delete items in collection or just let them stay (orphan handling depends on policy)

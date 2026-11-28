@@ -1,8 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import { getJwtSecret } from '../../../config/jwt';
 
 interface AuthRequest extends Request {
   userId?: string;
@@ -20,7 +18,7 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
       });
     }
 
-    const secret = process.env.JWT_SECRET || 'default-secret';
+    const secret = getJwtSecret();
     const decoded = jwt.verify(token, secret);
     if (typeof decoded === 'string' || !decoded.userId || !decoded.email) {
       return res.status(401).json({

@@ -6,7 +6,7 @@ import { createError } from '../../../utils/error-handler';
 
 const getBanks = asyncHandler(async (req: any, res: Response) => {
   const userId = req.userId;
-  const banks = await BankDetail.find({ userId }).sort({ createdAt: -1 });
+  const banks = await BankDetail.find({ userId }).sort({ createdAt: -1 }).lean();
 
   res.json({
     success: true,
@@ -38,7 +38,7 @@ const getBank = asyncHandler(async (req: any, res: Response) => {
 
   const bank = await BankDetail.findOne({ _id: id, userId });
   if (!bank) {
-    throw createError(new Error('Bank not found'), 'GetBank');
+    throw createError(new Error('Bank not found'), 'GetBank', 404);
   }
 
   res.json({
@@ -60,7 +60,7 @@ const updateBank = asyncHandler(async (req: any, res: Response) => {
   );
 
   if (!bank) {
-    throw createError(new Error('Bank not found'), 'UpdateBank');
+    throw createError(new Error('Bank not found'), 'UpdateBank', 404);
   }
 
   res.json({
@@ -76,7 +76,7 @@ const deleteBank = asyncHandler(async (req: any, res: Response) => {
 
   const bank = await BankDetail.findOneAndDelete({ _id: id, userId });
   if (!bank) {
-    throw createError(new Error('Bank not found'), 'DeleteBank');
+    throw createError(new Error('Bank not found'), 'DeleteBank', 404);
   }
 
   res.json({
@@ -92,18 +92,19 @@ const linkCard = asyncHandler(async (req: any, res: Response) => {
 
   const bank = await BankDetail.findOne({ _id: id, userId });
   if (!bank) {
-    throw createError(new Error('Bank not found'), 'LinkCard');
+    throw createError(new Error('Bank not found'), 'LinkCard', 404);
   }
 
   const card = await Card.findOne({ _id: cardId, userId });
   if (!card) {
-    throw createError(new Error('Card not found'), 'LinkCard');
+    throw createError(new Error('Card not found'), 'LinkCard', 404);
   }
 
   if (!bank.linkedCardIds.includes(cardId)) {
-    await BankDetail.findByIdAndUpdate(id, {
-      $push: { linkedCardIds: cardId }
-    });
+    await BankDetail.findOneAndUpdate(
+      { _id: id, userId },
+      { $push: { linkedCardIds: cardId } }
+    );
   }
 
   res.json({
@@ -118,12 +119,13 @@ const unlinkCard = asyncHandler(async (req: any, res: Response) => {
 
   const bank = await BankDetail.findOne({ _id: id, userId });
   if (!bank) {
-    throw createError(new Error('Bank not found'), 'UnlinkCard');
+    throw createError(new Error('Bank not found'), 'UnlinkCard', 404);
   }
 
-  await BankDetail.findByIdAndUpdate(id, {
-    $pull: { linkedCardIds: cardId }
-  });
+  await BankDetail.findOneAndUpdate(
+    { _id: id, userId },
+    { $pull: { linkedCardIds: cardId } }
+  );
 
   res.json({
     success: true,

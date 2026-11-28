@@ -4,7 +4,7 @@ import { asyncHandler, createError } from '../../../utils/error-handler';
 
 const getPasswords = asyncHandler(async (req: any, res: Response) => {
   const userId = req.userId;
-  const passwords = await PasswordEntry.find({ userId }).sort({ createdAt: -1 });
+  const passwords = await PasswordEntry.find({ userId }).sort({ createdAt: -1 }).lean();
 
   res.json({
     success: true,
@@ -36,7 +36,7 @@ const getPassword = asyncHandler(async (req: any, res: Response) => {
 
   const password = await PasswordEntry.findOne({ _id: id, userId });
   if (!password) {
-    throw createError(new Error('Password not found'), 'GetPassword');
+    throw createError(new Error('Password not found'), 'GetPassword', 404);
   }
 
   res.json({
@@ -58,7 +58,7 @@ const updatePassword = asyncHandler(async (req: any, res: Response) => {
   );
 
   if (!password) {
-    throw createError(new Error('Password not found'), 'UpdatePassword');
+    throw createError(new Error('Password not found'), 'UpdatePassword', 404);
   }
 
   res.json({
@@ -74,7 +74,7 @@ const deletePassword = asyncHandler(async (req: any, res: Response) => {
 
   const password = await PasswordEntry.findOneAndDelete({ _id: id, userId });
   if (!password) {
-    throw createError(new Error('Password not found'), 'DeletePassword');
+    throw createError(new Error('Password not found'), 'DeletePassword', 404);
   }
 
   res.json({

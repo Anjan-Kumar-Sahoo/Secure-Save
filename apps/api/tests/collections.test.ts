@@ -11,7 +11,9 @@ const state = vi.hoisted(() => ({
 vi.mock('../src/modules/collections/models/collection-model', () => ({
   Collection: {
     find: vi.fn(({ userId }: { userId: string }) => ({
-      sort: vi.fn(async () => Array.from(state.collections.values()).filter((c) => c.userId === userId)),
+      sort: vi.fn(() => ({
+        lean: vi.fn(async () => Array.from(state.collections.values()).filter((c) => c.userId === userId)),
+      })),
     })),
     create: vi.fn(async (col: any) => {
       const created = { ...col, _id: `col-${Date.now()}` };
@@ -90,7 +92,9 @@ app.use(express.json());
 app.use(apiApp);
 app.use(errorHandler);
 
-const secret = process.env.JWT_SECRET || 'default-secret';
+import { getJwtSecret } from '../src/config/jwt';
+
+const secret = getJwtSecret();
 const validToken = jwt.sign({ userId: 'user-123', email: 'user@example.com' }, secret, { expiresIn: '1h' });
 
 describe('Collections API', () => {
@@ -148,6 +152,9 @@ describe('Collections API', () => {
     });
 
     it('should create collection item with valid data', async () => {
+      // First populate parent collection in state for user-123
+      state.collections.set('col-1', { _id: 'col-1', userId: 'user-123', title: 'Test Col' });
+
       const response = await request(app)
         .post('/api/collections/col-1/items')
         .set('Authorization', `Bearer ${validToken}`)

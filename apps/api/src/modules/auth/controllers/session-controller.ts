@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import { body, validationResult } from 'express-validator';
 import { User } from '../models/user-model';
+import { getJwtSecret } from '../../../config/jwt';
 
 const router = Router();
 
@@ -67,9 +68,10 @@ router.post('/login', [
       });
     }
 
+    const secret = getJwtSecret();
     const token = jwt.sign(
       { userId: user._id, email: user.email },
-      process.env.JWT_SECRET || 'default-secret',
+      secret,
       { expiresIn: '24h' }
     );
 

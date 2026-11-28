@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { queryClient } from '../queryClient';
+import { VaultCrypto } from '../utils/vaultCrypto';
 
 export interface UserProfile {
   id?: string;
@@ -24,19 +26,29 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       token: null,
       rememberedEmail: null,
-      setAuth: (user, token) => set({
-        isAuthenticated: true,
-        user,
-        token,
-        rememberedEmail: user?.email ? user.email.trim().toLowerCase() : null,
-      }),
+      setAuth: (user, token) => {
+        // Clear old caches when authenticating
+        queryClient.clear();
+        VaultCrypto.clearCaches();
+        set({
+          isAuthenticated: true,
+          user,
+          token,
+          rememberedEmail: user?.email ? user.email.trim().toLowerCase() : null,
+        });
+      },
       rememberEmail: (email) => set({ rememberedEmail: email.trim().toLowerCase() }),
       clearRememberedEmail: () => set({ rememberedEmail: null }),
-      logout: () => set({
-        isAuthenticated: false,
-        user: null,
-        token: null,
-      }),
+      logout: () => {
+        // Clear all cached queries and derived encryption keys on logout
+        queryClient.clear();
+        VaultCrypto.clearCaches();
+        set({
+          isAuthenticated: false,
+          user: null,
+          token: null,
+        });
+      },
     }),
     {
       name: 'secure-save-auth',

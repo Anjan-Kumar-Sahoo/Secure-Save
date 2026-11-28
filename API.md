@@ -122,7 +122,25 @@ interface ApiResponse<T = any> {
 ### Collections & Items (`/api/collections`)
 - `GET /api/collections` - List all user collections.
 - `POST /api/collections` - Create collection `{ title, description }`.
-- `GET /api/collections/:id/items` - List encrypted items in a collection.
-- `POST /api/collections/:id/items` - Create encrypted item `{ title, itemType, encryptedPayload }`.
-- `DELETE /api/collections/:id/items/:itemId` - Delete item from collection.
-- `DELETE /api/collections/:id` - Delete collection and all nested items.
+- `GET /api/collections/:id` - Get collection details (returns 404 if not found or unauthorized).
+- `PUT /api/collections/:id` - Update collection title or description.
+- `DELETE /api/collections/:id` - Delete collection and all nested items via cascade.
+- `GET /api/collections/:collectionId/items` - List encrypted items in a collection (validates parent collection ownership; returns 404 if not owned).
+- `POST /api/collections/:collectionId/items` - Create encrypted item `{ title, itemType, encryptedPayload, encryptionVersion }` (validates parent collection ownership; returns 404 if not owned).
+- `GET /api/collections/items/:id` - Retrieve single encrypted collection item.
+- `PUT /api/collections/items/:id` - Update single encrypted collection item.
+- `DELETE /api/collections/items/:id` - Delete item from collection.
+
+---
+
+## Security & Error Model
+
+### HTTP Error Codes
+All private vault endpoints enforce authenticated token ownership (`{ _id: id, userId: req.userId }`). If a resource does not exist or belongs to another user:
+- The API responds with `HTTP 404 Not Found` and `{ "success": false, "code": "NOT_FOUND", "message": "<Resource> not found" }` rather than leaking internal details or returning 500.
+- Unauthenticated requests respond with `HTTP 401 Unauthorized`.
+- Disallowed cross-origin requests are rejected by the CORS layer.
+
+### Critical Environment Variables
+- `JWT_SECRET`: Mandatory minimum 32-character secret string. The server refuses to start in production if missing or set to an insecure default.
+- `CORS_ORIGIN`: Comma-separated list of additional trusted origins allowed to communicate with the API. Default allowlist includes official WebApp domains and native Capacitor origins.
