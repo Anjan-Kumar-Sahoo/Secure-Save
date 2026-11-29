@@ -32,6 +32,11 @@ const createCollectionItem = asyncHandler(async (req: any, res: Response) => {
     throw createError(new Error('Collection not found'), 'CreateCollectionItem', 404);
   }
 
+  // Verify encryptedPayload does not exceed MongoDB 16MB BSON document safety threshold (15MB limit)
+  if (encryptedPayload && encryptedPayload.length > 15 * 1024 * 1024) {
+    throw createError(new Error('Encrypted file payload exceeds the maximum document storage limit.'), 'CreateCollectionItem', 413);
+  }
+
   const item = await CollectionItem.create({
     userId,
     collectionId,

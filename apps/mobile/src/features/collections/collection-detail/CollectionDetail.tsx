@@ -12,14 +12,12 @@ import {
   File,
   Trash2,
   X,
-  Calendar,
   AlertCircle,
   RefreshCw,
   FolderOpen,
-  Eye,
   Check,
-  Upload,
   Download,
+  Loader2,
 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../../../services/api';
 import { VaultCrypto } from '../../../utils/vaultCrypto';
@@ -31,6 +29,7 @@ export interface DecryptedItemData {
   notes?: string;
   fileName?: string;
   fileSize?: string;
+  mimeType?: string;
   mediaBase64?: string;
 }
 
@@ -49,6 +48,22 @@ export interface CollectionItemRecord {
   decrypted?: DecryptedItemData;
 }
 
+/**
+ * Infer the itemType ('image' | 'video' | 'audio' | 'file') from MIME type or file extension
+ */
+export const detectItemType = (mimeType?: string, fileName?: string): ItemType => {
+  if (mimeType) {
+    if (mimeType.startsWith('image/')) return 'image';
+    if (mimeType.startsWith('video/')) return 'video';
+    if (mimeType.startsWith('audio/')) return 'audio';
+  }
+  const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'ico', 'tiff'].includes(ext)) return 'image';
+  if (['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v', '3gp'].includes(ext)) return 'video';
+  if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'wma', 'opus'].includes(ext)) return 'audio';
+  return 'file';
+};
+
 export const CollectionDetail: React.FC = () => {
   const { id: collectionId } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -58,17 +73,21 @@ export const CollectionDetail: React.FC = () => {
   const [selectedItemType, setSelectedItemType] = React.useState<ItemType>('text');
   const [viewingItem, setViewingItem] = React.useState<CollectionItemRecord | null>(null);
   const [deleteConfirmItemId, setDeleteConfirmItemId] = React.useState<string | null>(null);
-  const [deleteConfirmCollection, setDeleteConfirmCollection] = React.useState(false);
   const [formError, setFormError] = React.useState('');
+  const [isSaving, setIsSaving] = React.useState(false);
+  const [downloadError, setDownloadError] = React.useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = React.useState(false);
+
   const [selectedFile, setSelectedFile] = React.useState<{
     name: string;
     size: string;
+    mimeType: string;
     dataUrl: string;
   } | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Fetch parent collection details
-  const { data: collection, isLoading: isLoadingCollection } = useQuery({
+  const { data: collection } = useQuery({
     queryKey: ['collection-detail', collectionId],
     queryFn: async () => {
       if (!collectionId) return null;
@@ -105,7 +124,7 @@ export const CollectionDetail: React.FC = () => {
     enabled: !!collectionId,
   });
 
-  const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<{
+  const { register, handleSubmit, reset } = useForm<{
     title: string;
     content: string;
     notes: string;
@@ -121,36 +140,54 @@ export const CollectionDetail: React.FC = () => {
     setIsAddModalOpen(true);
   };
 
+  const handleCloseAddModal = () => {
+    if (isSaving) return; // Prevent closing while save operation is in flight
+    setIsAddModalOpen(false);
+    setSelectedFile(null);
+    setFormError('');
+    reset({ title: '', content: '', notes: '' });
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isSaving) return; // Freeze if save is in flight
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > 10 * 1024 * 1024) {
-      setFormError('File size exceeds 10MB limit.');
+      setFormError('File size exceeds the 10MB limit. Please choose a smaller file.');
       return;
     }
+
+    const detectedType = detectItemType(file.type, file.name);
+    setSelectedItemType(detectedType);
 
     const reader = new FileReader();
     reader.onload = () => {
       setSelectedFile({
         name: file.name,
         size: `${(file.size / 1024).toFixed(1)} KB`,
+        mimeType: file.type || 'application/octet-stream',
         dataUrl: reader.result as string,
       });
       setFormError('');
+    };
+    reader.onerror = () => {
+      setFormError('Failed to read the selected file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
 
   const onSubmitItem = async (formData: { title: string; content: string; notes: string }) => {
+    if (isSaving) return; // Prevent duplicate Save submissions
     setFormError('');
+
     const finalTitle = formData.title.trim() || selectedFile?.name || '';
     if (!finalTitle) {
       setFormError('Item title or file is required.');
       return;
     }
 
-    if (selectedItemType === 'file' && !selectedFile && !formData.content.trim()) {
+    if (selectedItemType !== 'text' && !selectedFile && !formData.content.trim()) {
       setFormError('Please select a file to upload or enter file contents.');
       return;
     }
@@ -160,30 +197,103 @@ export const CollectionDetail: React.FC = () => {
       return;
     }
 
+    // Freeze the form state immediately
+    setIsSaving(true);
+
     try {
+      // Determine final item type matching file media
+      const resolvedType: ItemType = selectedFile
+        ? detectItemType(selectedFile.mimeType, selectedFile.name)
+        : selectedItemType;
+
       const payloadToEncrypt: DecryptedItemData = {
         content: formData.content.trim() || (selectedFile ? `Attached file: ${selectedFile.name}` : ''),
         notes: (formData.notes || '').trim(),
         fileName: selectedFile?.name,
         fileSize: selectedFile?.size,
+        mimeType: selectedFile?.mimeType || 'application/octet-stream',
         mediaBase64: selectedFile?.dataUrl,
       };
 
       const encryptedPayload = await VaultCrypto.encrypt(payloadToEncrypt);
 
       await api.post(`/collections/${collectionId}/items`, {
-        itemType: selectedItemType,
+        itemType: resolvedType,
         title: finalTitle,
         encryptedPayload,
         encryptionVersion: '1',
       });
 
+      // Refetch items to show newly saved item
       await queryClient.invalidateQueries({ queryKey: ['collection-items', collectionId] });
       await queryClient.invalidateQueries({ queryKey: ['vault-collections'] });
+
+      // On success: close modal, reset file selection and form state
       setIsAddModalOpen(false);
       setSelectedFile(null);
+      reset({ title: '', content: '', notes: '' });
     } catch (err) {
+      // On failure: preserve form inputs & selected file so user can retry without starting over
       setFormError(getApiErrorMessage(err, 'Failed to save item.'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDownloadFile = (item: CollectionItemRecord) => {
+    setDownloadError(null);
+    setIsDownloading(true);
+
+    try {
+      const decrypted = item.decrypted;
+      if (!decrypted || !decrypted.mediaBase64) {
+        throw new Error('File data is missing or could not be decrypted.');
+      }
+
+      const dataUrl = decrypted.mediaBase64;
+      const fileName = decrypted.fileName || `${item.title || 'download'}.bin`;
+
+      // Extract MIME type and decode Base64 data safely
+      const parts = dataUrl.split(',');
+      if (parts.length < 2) {
+        throw new Error('Invalid file payload format.');
+      }
+
+      const mimeMatch = parts[0].match(/:(.*?);/);
+      const mimeType = decrypted.mimeType || (mimeMatch ? mimeMatch[1] : 'application/octet-stream');
+      const base64Data = parts[1];
+
+      // Decode base64 to binary byte array
+      const binaryStr = atob(base64Data);
+      const len = binaryStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+
+      // Create Blob with exact original MIME type
+      const blob = new Blob([bytes], { type: mimeType });
+      const blobUrl = URL.createObjectURL(blob);
+
+      // Trigger programmatic browser download
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+
+      // Clean up DOM and object URL safely after download initiates
+      setTimeout(() => {
+        if (document.body.contains(a)) {
+          document.body.removeChild(a);
+        }
+        URL.revokeObjectURL(blobUrl);
+        setIsDownloading(false);
+      }, 1000);
+    } catch (err: any) {
+      console.error('File download error:', err);
+      setDownloadError(err?.message || 'Failed to download file. Please try again.');
+      setIsDownloading(false);
     }
   };
 
@@ -196,18 +306,6 @@ export const CollectionDetail: React.FC = () => {
       if (viewingItem?._id === itemId) setViewingItem(null);
     } catch (err) {
       alert(getApiErrorMessage(err, 'Failed to delete item.'));
-    }
-  };
-
-  const handleDeleteCollection = async () => {
-    if (!collectionId) return;
-    try {
-      await api.delete(`/collections/${collectionId}`);
-      await queryClient.invalidateQueries({ queryKey: ['collections-list'] });
-      await queryClient.invalidateQueries({ queryKey: ['vault-collections'] });
-      navigate('/collections');
-    } catch (err) {
-      alert(getApiErrorMessage(err, 'Failed to delete collection.'));
     }
   };
 
@@ -247,35 +345,20 @@ export const CollectionDetail: React.FC = () => {
               </h1>
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setDeleteConfirmCollection(true)}
-              className="p-2 rounded-xl text-vault-muted hover:text-vault-danger hover:bg-vault-danger/10 transition-colors"
-              title="Delete this entire collection"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="page-container flex-1">
-        {/* Collection Info Banner */}
-        <div className="glass-surface p-5 sm:p-6 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <main className="max-w-6xl mx-auto px-[clamp(1rem,3vw,2rem)] py-8">
+        {/* Banner Section */}
+        <div className="glass-surface p-6 mb-8 border border-vault-borderSubtle relative overflow-hidden">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[10px] uppercase font-bold text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/20">
-                  Collection Space
-                </span>
-                <span className="text-xs text-vault-muted">
-                  {items.length} {items.length === 1 ? 'item' : 'items'}
-                </span>
-              </div>
-              <h2 className="title-section text-vault-text">
-                {collection?.title}
+              <span className="text-[10px] font-mono uppercase tracking-wider text-vault-accentLight font-bold">
+                Private Memory Space
+              </span>
+              <h2 className="font-display font-bold text-xl sm:text-2xl text-vault-text mt-0.5">
+                {collection?.title || 'Loading space...'}
               </h2>
               {collection?.description && (
                 <p className="text-xs sm:text-sm text-vault-muted mt-1 leading-relaxed">
@@ -315,7 +398,7 @@ export const CollectionDetail: React.FC = () => {
             <FolderOpen className="w-12 h-12 text-vault-muted mx-auto mb-3 opacity-60" />
             <h3 className="font-display font-bold text-base text-vault-text">No Items in this Space</h3>
             <p className="text-xs text-vault-muted mt-1 leading-relaxed">
-              Add your confidential notes, documents, or files using the buttons above.
+              Add your confidential notes, documents, or memory items using the buttons above.
             </p>
           </div>
         ) : (
@@ -329,7 +412,10 @@ export const CollectionDetail: React.FC = () => {
               return (
                 <div
                   key={item._id}
-                  onClick={() => setViewingItem(item)}
+                  onClick={() => {
+                    setViewingItem(item);
+                    setDownloadError(null);
+                  }}
                   className="glass-card p-4 cursor-pointer flex flex-col justify-between border border-vault-borderSubtle hover:border-vault-accentLight/40 group transition-all"
                 >
                   <div>
@@ -374,11 +460,13 @@ export const CollectionDetail: React.FC = () => {
           <div className="glass-surface w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-vault-borderSubtle">
               <h3 className="font-display font-bold text-lg text-vault-text capitalize">
-                Add {selectedItemType} to Collection
+                Add {selectedItemType === 'text' ? 'Text Note' : 'File'} to Collection
               </h3>
               <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="p-1 rounded-lg text-vault-muted hover:text-vault-text"
+                type="button"
+                onClick={handleCloseAddModal}
+                disabled={isSaving}
+                className="p-1 rounded-lg text-vault-muted hover:text-vault-text disabled:opacity-40"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -392,7 +480,7 @@ export const CollectionDetail: React.FC = () => {
             )}
 
             <form onSubmit={handleSubmit(onSubmitItem)} className="space-y-4">
-              {selectedItemType === 'file' && (
+              {selectedItemType !== 'text' && (
                 <div>
                   <label className="block text-xs font-semibold text-vault-muted mb-1">
                     Select File from Device *
@@ -401,25 +489,42 @@ export const CollectionDetail: React.FC = () => {
                     type="file"
                     ref={fileInputRef}
                     onChange={handleFileChange}
-                    className="block w-full text-xs text-vault-muted file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-vault-surface/80 file:text-vault-text hover:file:bg-vault-surface cursor-pointer border border-vault-borderSubtle rounded-xl p-2 bg-vault-bg"
+                    disabled={isSaving}
+                    accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.tar,.gz"
+                    className="block w-full text-xs text-vault-muted file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-vault-surface/80 file:text-vault-text hover:file:bg-vault-surface cursor-pointer border border-vault-borderSubtle rounded-xl p-2 bg-vault-bg disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   {selectedFile && (
-                    <p className="text-[11px] text-emerald-400 mt-1 flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{selectedFile.name} ({selectedFile.size}) ready for encrypted upload</span>
-                    </p>
+                    <div className="text-[11px] text-emerald-400 mt-1.5 flex items-center justify-between bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{selectedFile.name} ({selectedFile.size})</span>
+                      </div>
+                      {!isSaving && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFile(null);
+                            if (fileInputRef.current) fileInputRef.current.value = '';
+                          }}
+                          className="text-vault-muted hover:text-vault-danger text-[10px] ml-2 shrink-0 font-medium"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
 
               <div>
                 <label className="block text-xs font-semibold text-vault-muted mb-1">
-                  Item Title {selectedItemType === 'file' ? '(Defaults to file name)' : '*'}
+                  Item Title {selectedItemType !== 'text' ? '(Defaults to file name)' : '*'}
                 </label>
                 <input
                   {...register('title')}
-                  placeholder={selectedItemType === 'file' ? 'Optional custom title' : 'e.g. WiFi Passwords, Tax Document, Meeting Memo'}
-                  className="input-vault"
+                  disabled={isSaving}
+                  placeholder={selectedItemType !== 'text' ? 'Optional custom title' : 'e.g. WiFi Passwords, Tax Document, Meeting Memo'}
+                  className="input-vault disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -429,9 +534,10 @@ export const CollectionDetail: React.FC = () => {
                 </label>
                 <textarea
                   {...register('content')}
-                  rows={selectedItemType === 'file' ? 3 : 5}
-                  placeholder={selectedItemType === 'file' ? 'Optional description or notes about this file...' : 'Enter sensitive contents to be encrypted with AES-256-GCM...'}
-                  className="input-vault"
+                  disabled={isSaving}
+                  rows={selectedItemType !== 'text' ? 3 : 5}
+                  placeholder={selectedItemType !== 'text' ? 'Optional description or notes about this file...' : 'Enter sensitive contents to be encrypted with AES-256-GCM...'}
+                  className="input-vault disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -441,25 +547,34 @@ export const CollectionDetail: React.FC = () => {
                 </label>
                 <input
                   {...register('notes')}
+                  disabled={isSaving}
                   placeholder="Tags, keywords, or references"
-                  className="input-vault"
+                  className="input-vault disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="btn-secondary text-xs"
+                  onClick={handleCloseAddModal}
+                  disabled={isSaving}
+                  className="btn-secondary text-xs disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="btn-primary text-xs"
+                  disabled={isSaving}
+                  className="btn-primary text-xs flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Encrypting & Saving...' : 'Save Item'}
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Encrypting & Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Item</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -474,17 +589,25 @@ export const CollectionDetail: React.FC = () => {
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-vault-borderSubtle">
               <div className="flex items-center gap-2">
                 {getItemIcon(viewingItem.itemType)}
-                <h3 className="font-display font-bold text-lg text-vault-text">
+                <h3 className="font-display font-bold text-lg text-vault-text truncate">
                   {viewingItem.title}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setViewingItem(null)}
                 className="p-1 rounded-lg text-vault-muted hover:text-vault-text"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {downloadError && (
+              <div className="mb-4 p-3 rounded-xl border border-vault-danger/30 bg-vault-danger/10 text-vault-danger text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{downloadError}</span>
+              </div>
+            )}
 
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-vault-bg border border-vault-borderSubtle text-xs sm:text-sm text-vault-text whitespace-pre-wrap leading-relaxed font-sans">
@@ -502,14 +625,24 @@ export const CollectionDetail: React.FC = () => {
                       )}
                     </div>
                   </div>
-                  <a
-                    href={viewingItem.decrypted.mediaBase64}
-                    download={viewingItem.decrypted.fileName}
-                    className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 shrink-0"
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFile(viewingItem)}
+                    disabled={isDownloading}
+                    className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 shrink-0 hover:border-emerald-500/40 hover:text-emerald-300"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </a>
+                    {isDownloading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Downloading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
 
@@ -523,6 +656,7 @@ export const CollectionDetail: React.FC = () => {
               <div className="pt-3 border-t border-vault-borderSubtle flex items-center justify-between text-xs text-vault-subtle">
                 <span>Encrypted AES-256-GCM (v{viewingItem.encryptionVersion})</span>
                 <button
+                  type="button"
                   onClick={() => {
                     setDeleteConfirmItemId(viewingItem._id);
                   }}
@@ -551,45 +685,16 @@ export const CollectionDetail: React.FC = () => {
             </p>
             <div className="mt-5 flex items-center justify-center gap-3">
               <button
+                type="button"
                 onClick={() => setDeleteConfirmItemId(null)}
                 className="btn-secondary text-xs py-2 px-4"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={() => handleDeleteItem(deleteConfirmItemId)}
-                className="btn-danger text-xs py-2 px-4"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Delete Collection Confirmation Modal */}
-      {deleteConfirmCollection && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="glass-surface w-full max-w-sm p-6 text-center">
-            <div className="w-12 h-12 rounded-full bg-vault-danger/20 text-vault-danger flex items-center justify-center mx-auto mb-3">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <h4 className="font-display font-bold text-lg text-vault-text">
-              Delete Entire Collection?
-            </h4>
-            <p className="text-xs text-vault-muted mt-1.5 leading-relaxed">
-              This will permanently delete this space and all {items.length} encrypted items within it.
-            </p>
-            <div className="mt-5 flex items-center justify-center gap-3">
-              <button
-                onClick={() => setDeleteConfirmCollection(false)}
-                className="btn-secondary text-xs py-2 px-4"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDeleteCollection}
-                className="btn-danger text-xs py-2 px-4"
+                className="btn-primary bg-vault-danger hover:bg-vault-danger/90 text-xs py-2 px-4"
               >
                 Confirm Delete
               </button>

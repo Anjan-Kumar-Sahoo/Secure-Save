@@ -111,11 +111,11 @@ export class VaultCrypto {
     combined.set(iv, salt.length);
     combined.set(new Uint8Array(ciphertextBuffer), salt.length + iv.length);
 
-    // Convert to Base64
+    // Convert to Base64 in 32KB chunks to prevent stack overflow and eliminate single-byte concatenation overhead
+    const CHUNK_SIZE = 0x8000;
     let binary = '';
-    const bytes = combined;
-    for (let i = 0; i < bytes.byteLength; i++) {
-      binary += String.fromCharCode(bytes[i]);
+    for (let i = 0; i < combined.length; i += CHUNK_SIZE) {
+      binary += String.fromCharCode.apply(null, combined.subarray(i, i + CHUNK_SIZE) as any);
     }
     return btoa(binary);
   }
